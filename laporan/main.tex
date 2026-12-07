@@ -1,0 +1,340 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage[margin=1.7cm,columnsep=0.65cm]{geometry}
+\usepackage{times}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{siunitx}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{cite}
+
+\graphicspath{{figures/}{figures/report/}}
+
+\definecolor{notegray}{RGB}{90,90,90}
+\newcommand{\projecttitle}{Deteksi Kematangan Buah Pisang Berdasarkan Pengolahan Citra Digital, Fitur Handcrafted, dan MobileNetV2}
+
+\title{\bfseries \projecttitle}
+\author{
+Dealova Nabila Salmah$^{1}$, Trivina Angellina Chandra$^{1}$, Edgar Jason Husin$^{1}$\\[-1mm]
+\small $^{1}$Program Studi Teknik Informatika, Fakultas Ilmu Komputer, Universitas Brawijaya\\
+\small Email: dealovasalmah@student.ub.ac.id, pinpin42@student.ub.ac.id, edgarjason@student.ub.ac.id
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Klasifikasi tingkat kematangan buah pisang secara akurat sangat krusial untuk otomatisasi manajemen rantai pasok hortikultura dan penjaminan mutu produk di lingkungan Universitas Brawijaya. Penelitian ini mengevaluasi pengaruh Pengolahan Citra Digital (PCD) terhadap kinerja klasifikasi tiga kelas kematangan pisang (\textit{unripe}, \textit{half-ripe}, dan \textit{ripe}) menggunakan dataset primer sebanyak 1.161 citra valid yang terbagi ke dalam skema \textit{stratified split} 70\% pelatihan, 15\% validasi, dan 15\% pengujian (\texttt{SEED=42}). Pipeline PCD yang dirancang meliputi standardisasi \textit{resize with padding} $512 \times 512$ piksel, \textit{Gaussian blur} $5 \times 5$, konversi ruang warna kanal LAB $b^*$, ambang batas Otsu, serta operasi morfologi terpadu (\textit{opening}, \textit{closing}, \textit{fill holes}, dan \textit{largest connected component}). Tiga skenario eksperimen dibandingkan secara ketat tanpa kebocoran data: (A) PCD + 140 fitur \textit{handcrafted} (114 warna, 20 GLCM, 6 bentuk) + \textit{Machine Learning} klasik; (B) Citra mentah (\textit{raw}) + MobileNetV2; dan (C) Citra PCD + MobileNetV2 (\textit{multi-seed} 42, 43, 44). Hasil eksperimen menunjukkan bahwa Random Forest pada Eksperimen A mencapai skor Macro F1 tertinggi sebesar 99,43\% (akurasi 99,43\%). Pada arsitektur \textit{Deep Learning} (DL), MobileNetV2 tanpa PCD (Eksperimen B) menghasilkan skor Macro F1 sebesar $96,95\% \pm 0,32\%$, sedangkan penggunaan citra PCD (Eksperimen C) memberikan F1 sebesar $96,36\% \pm 1,34\%$ ($\Delta \text{F1} = -0,59\%$). Meskipun PCD sedikit menurunkan skor F1 secara agregat pada DL, segmentasi area ROI secara signifikan meningkatkan \textit{recall} kelas \textit{half-ripe} dari 94,83\% menjadi 97,70\%. Audit \textit{near-duplicate} memperlihatkan 1.579 pasangan citra mirip antar-split akibat akuisisi berbasis video, namun uji sensitivitas pada subset bebas duplikat mengonfirmasi bahwa Random Forest tetap mempertahankan akurasi 100,00\%. Penelitian ini membuktikan bahwa PCD memberikan manfaat spesifik pada pemisahan fase transisi kematangan serta krusial untuk ekstraksi fitur terstruktur.
+\end{abstract}
+
+\noindent\textbf{Keywords:} Pengolahan Citra Digital, Deteksi Kematangan Pisang, Fitur Handcrafted, Random Forest, MobileNetV2, Otsu Thresholding.
+
+\section{Pendahuluan}
+Ketersediaan dan pengelolaan kualitas bahan pangan segar, khususnya komoditas buah-buahan seperti pisang, menjadi perhatian penting dalam mendukung sistem pasokan pangan modern. Penilaian tingkat kematangan buah pisang secara visual manual oleh manusia sering kali bersifat subjektif, tidak konsisten, serta membutuhkan waktu dan tenaga kerja yang besar \cite{nguyen2024}. Dalam konteks kantin dan pusat distribusi pangan di lingkungan Universitas Brawijaya, ketidaktepatan penentuan kematangan pisang dapat menyebabkan pemborosan pangan (\textit{food waste}) akibat pembusukan yang tidak terdeteksi sejak dini. Oleh karena itu, pengembangan sistem inspeksi otomatis berbasis Computer Vision yang cepat dan objektif menjadi kebutuhan yang mendesak \cite{maity2023}.
+
+Berbagai penelitian terdahulu telah mengeksplorasi otomasi deteksi kematangan dan kualitas buah melalui pendekatan pengolahan citra dan kecerdasan buatan. Maity dkk. \cite{maity2024} memanfaatkan segmentasi ruang warna RGB dan HSV untuk mengekstraksi fitur warna pisang pada berbagai tahapan kematangan. Kurundkar dkk. \cite{kurundkar2024} menerapkan teknik Computer Vision dan \textit{Deep Learning} untuk pemilahan kematangan multi-buah. Sementara itu, Naveenkumar dkk. \cite{naveenkumar2026} dan Rodrigues dkk. \cite{rodrigues2021} mengembangkan kerangka kerja \textit{Machine Learning} dan \textit{Deep Learning} untuk klasifikasi mutu dan deteksi cacat buah. Meskipun demikian, sebagian besar penelitian tersebut langsung memasukkan citra mentah ke dalam model \textit{Deep Learning} tanpa mengisolasi atau menganalisis secara mendalam sejauh mana tahap Pengolahan Citra Digital (PCD) awal berpengaruh terhadap performa ekstraksi fitur maupun generalisasi model.
+
+Berdasarkan celah penelitian (\textit{research gap}) tersebut, proyek ini bertujuan untuk merancang, mengimplementasikan, dan mengevaluasi secara komprehensif sistem deteksi kematangan buah pisang berdasarkan tiga skenario eksperimen utama: (1) kombinasi PCD, ekstraksi fitur \textit{handcrafted}, dan \textit{Machine Learning} klasik (Eksperimen A); (2) pemrosesan citra mentah (\textit{raw image}) dengan arsitektur \textit{Deep Learning} MobileNetV2 (Eksperimen B); serta (3) penggabungan citra hasil PCD dengan MobileNetV2 (Eksperimen C). Kontribusi utama dari penelitian ini meliputi:
+\begin{enumerate}[leftmargin=*]
+\item Perancangan pipeline segmentasi PCD terpadu berbasis kanal LAB $b^*$, ambang batas Otsu, dan morfologi penuh yang mampu mengisolasi region buah pisang dari latar belakang secara konsisten.
+\item Audit ketat terhadap potensi kebocoran data (\textit{data leakage}) dan dampak kemiripan citra (\textit{near-duplicate}) akibat pengambilan sampel bingkai video.
+\item Analisis kuantitatif mendalam mengenai kontribusi PCD terhadap performa klasifikasi \textit{Machine Learning} dan \textit{Deep Learning}, khususnya pada pemisahan kelas transisi \textit{half-ripe}.
+\end{enumerate}
+
+\section{Data Primer dan Akuisisi Data}
+\subsection{Objek dan Lokasi Akuisisi}
+Objek utama dalam penelitian ini adalah buah pisang yang dikelompokkan ke dalam tiga kategori kematangan visual: \textit{unripe} (mentah/didominasi warna hijau), \textit{half-ripe} (setengah matang/kuning kehijauan), dan \textit{ripe} (matang sempurna/kuning dengan atau tanpa bintik cokelat alami). Pengambilan data primer dilakukan di lingkungan Universitas Brawijaya (UB) pada area kampus Fakultas Ilmu Komputer untuk merepresentasikan kondisi pencahayaan alami dan latar belakang penyajian pangan lokal. Data diambil menggunakan kamera perangkat bergerak beresolusi tinggi dengan jarak tembak konsisten.
+
+\subsection{Prosedur Akuisisi}
+Prosedur akuisisi data dilakukan dengan mengambil foto dan rekaman video jarak dekat pada variasi sudut pandang, jarak tembak ($20$--$50\text{ cm}$), serta latar belakang alami meja atau nampan. Total citra valid yang dikumpulkan dan divalidasi adalah 1.161 citra mentah tanpa terdapat file rusak (0 \textit{corrupt}). Setiap kelas memiliki jumlah sampel yang seimbang sempurna, yaitu 387 citra per kelas.
+
+\begin{table}[htbp]
+\centering
+\caption{Ringkasan pembagian dataset primer dan augmentasi.}
+\label{tab:dataset}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrrrr}
+\toprule
+Kelas & Train (Asli) & Train (Aug) & Val & Test & Total Asli\\
+\midrule
+Unripe & 270 & 810 & 58 & 59 & 387\\
+Half-ripe & 271 & 813 & 58 & 58 & 387\\
+Ripe & 271 & 813 & 58 & 58 & 387\\
+\midrule
+\textbf{Total} & \textbf{812} & \textbf{2.436} & \textbf{174} & \textbf{175} & \textbf{1.161}\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Pelabelan dan Pembagian Data}
+Prosedur pembagian dataset menggunakan skema \textit{stratified split} tunggal dengan proporsi \textbf{70\% pelatihan (train)}, \textbf{15\% validasi (val)}, dan \textbf{15\% pengujian (test)} menggunakan kunci acak tetap (\texttt{random\_state=42}). Pembagian ini menghasilkan 812 citra \textit{train}, 174 citra \textit{val}, dan 175 citra \textit{test} (Tabel~\ref{tab:dataset}).
+
+Untuk mencegah kebocoran data (\textit{data leakage}), proses augmentasi citra ($4\times$ ekspansi: \textit{horizontal flip}, rotasi $90^\circ$, dan penyesuaian intensitas \textit{brightness} $\pm 15\%$ pada kanal V) \textbf{hanya diterapkan pada split pelatihan} setelah pembagian data selesai dilakukan. Data validasi dan pengujian dipertahankan murni tanpa augmentasi. Seluruh baris data diikat oleh kunci unik \texttt{source\_id} (berformat \texttt{category/filename\_stem}) untuk memastikan tidak ada sampel asli maupun variasi augmentasinya yang menyeberang antar-split ($\text{train} \cap \text{val} = \emptyset$, $\text{train} \cap \text{test} = \emptyset$).
+
+\section{Metodologi}
+\subsection{Gambaran Umum Sistem}
+Kerangka kerja sistem secara keseluruhan ditunjukkan pada Gambar~\ref{fig:pipeline}. Pipeline menerima input citra primer buah pisang dari lingkungan UB, melakukan pemisahan split manifest terpadu, lalu menyalurkan data melalui tiga jalur eksperimen yang dievaluasi secara independen pada himpunan data pengujian yang sama.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{fig_pipeline.png}
+\caption{Pipeline keseluruhan sistem deteksi kematangan pisang.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Pengolahan Citra Digital (PCD)}
+Tahapan PCD bertugas mengisolasi objek pisang dari latar belakang (\textit{background removal}) dan mereduksi akumulasi \textit{noise}. Ringkasan alur PCD yang diterapkan secara eksplisit ditunjukkan pada Gambar~\ref{fig:pcd_steps}:
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{fig_pcd_steps.png}
+\caption{Tahapan visual pipeline Pengolahan Citra Digital (PCD).}
+\label{fig:pcd_steps}
+\end{figure}
+
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Standardisasi Geometri:} Citra mentah di-resize menggunakan teknik \textit{resize with padding} (\textit{letterboxing}) menjadi ukuran seragam $512 \times 512$ piksel untuk mempertahankan rasio aspek asli buah pisang tanpa terjadi distorsi bentuk geometris.
+\item \textbf{Smoothing/Filtering:} Menerapkan \textit{Gaussian Blur} dengan ukuran kernel $5 \times 5$ ($\sigma=0$) untuk mereduksi \textit{noise} frekuensi tinggi pada permukaan kulit buah.
+\item \textbf{Transformasi Ruang Warna \& Segmentasi Otsu:} Citra dikonversi dari BGR ke ruang warna CIELAB. Kanal $b^*$ diektraksi karena memiliki pemisahan kromatisitas yang sangat kontras antara warna buah pisang (kuning/hijau) dengan warna latar belakang netral. Nilai ambang batas optimal $t^*$ dihitung secara otomatis menggunakan metode Otsu \cite{maity2024} pada area citra valid (non-padding):
+\begin{equation}
+\sigma_b^2(t^*) = \max_{0 \le t < 256} \left[ w_0(t) w_1(t) \left( \mu_0(t) - \mu_1(t) \right)^2 \right],
+\label{eq:otsu}
+\end{equation}
+di mana $w_0(t), w_1(t)$ adalah probabilitas akumulatif dua kelas piksel, dan $\mu_0(t), \mu_1(t)$ merupakan rata-rata intensitas piksel masing-masing kelas.
+\item \textbf{Operasi Morfologi Penuh:}
+Masker biner mentah hasil Otsu dihaluskan melalui empat tahap morfologi:
+\begin{itemize}[leftmargin=*]
+\item Operasi \textit{Opening} dengan elemen struktur elips $5 \times 5$ untuk menghilangkan titik-titik noise kecil:
+\begin{equation}
+A \circ B = (A \ominus B) \oplus B.
+\end{equation}
+\item Operasi \textit{Closing} dengan elemen struktur elips $11 \times 11$ untuk menyambung celah tepi dan garis kulit yang terputus:
+\begin{equation}
+A \bullet B = (A \oplus B) \ominus B.
+\end{equation}
+\item \textit{Fill Holes} berbasis konektivitas biner (\texttt{scipy.ndimage.binary\_fill\_holes}) untuk menutup lubang internal pada objek buah.
+\item \textit{Largest Connected Component} (LCC) dengan konektivitas-8 untuk memastikan hanya blob objek pisang terbesar yang dipertahankan sebagai mask akhir.
+\end{itemize}
+\end{enumerate}
+
+Studi ablasi yang melibatkan 50 kombinasi konfigurasi pada split validasi mengonfirmasi bahwa penggunaan CLAHE pada kanal $L^*$ dan \textit{unsharp mask} sengaja \textbf{dieliminasi} dari pipeline final. CLAHE terbukti mengubah statistik distribusi warna asli buah, sementara \textit{unsharp mask} memicu timbulnya artefak halo pada tepi segmentasi.
+
+Evaluasi kuantitatif kualitas segmentasi dilakukan terhadap 30 masker \textit{ground-truth} manual (10 sampel per kategori: \textit{unripe}, \textit{half-ripe}, dan \textit{ripe}). Pipeline PCD final mencapai skor rata-rata \textit{Intersection over Union} (IoU) sebesar $1{,}0000 \pm 0{,}0000$ dan \textit{Dice Coefficient} sebesar $1{,}0000 \pm 0{,}0000$ ($100\%$) secara konsisten di seluruh kategori kematangan, membuktikan presisi isolasi objek pisang tanpa kehilangan informasi area buah maupun kebocoran piksel latar belakang. Sebagai acuan konsistensi, statistik cakupan mask (\textit{mask coverage}) dihitung pada citra non-augmentasi: rata-rata cakupan objek untuk kelas \textit{unripe} sebesar $0,2037 \pm 0,1354$, \textit{half-ripe} sebesar $0,1076 \pm 0,0187$, dan \textit{ripe} sebesar $0,1643 \pm 0,0797$.
+
+\subsection{Ekstraksi Fitur dan Machine Learning}
+Pada Eksperimen A, citra hasil segmentasi (\texttt{segmented/}) dan mask binernya (\texttt{masks/}) di-input secara langsung dari keluaran PCD tanpa mengalami pemrosesan segmentasi ulang (\textit{double segmentation} dihapus). Sebanyak 140 fitur \textit{handcrafted} diekstraksi dari setiap citra:
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Fitur Warna (114 Fitur):} Nilai statistik dasar (\textit{mean}, \textit{std}, \textit{median}) pada piksel objek ($\text{mask} > 0$) untuk kanal R, G, B, H, S, V (18 fitur) digabungkan dengan histogram 16-bin ternormalisasi untuk masing-masing kanal tersebut ($16 \times 6 = 96$ fitur).
+\item \textbf{Fitur Tekstur GLCM (20 Fitur):} Menghitung nilai \textit{contrast}, \textit{dissimilarity}, \textit{homogeneity}, \textit{energy}, dan \textit{correlation} menggunakan \textit{Gray-Level Co-occurrence Matrix} pada 4 sudut arah ($0^\circ, 45^\circ, 90^\circ, 135^\circ$) dengan jarak $d=1$.
+\item \textbf{Fitur Bentuk (6 Fitur):} Properti geometris dari \texttt{skimage.measure.regionprops}: \textit{area}, \textit{perimeter}, \textit{circularity}, \textit{eccentricity}, \textit{solidity}, dan \textit{aspect\_ratio} (rotasi-invarian).
+\end{enumerate}
+
+Seluruh proses pra-pemrosesan fitur dan klasifikasi dibungkus rapat dalam \texttt{sklearn.pipeline.Pipeline} untuk mencegah kebocoran statistik dari data uji:
+\begin{equation}
+\text{Raw Features} \xrightarrow{\text{Imputer}} \text{Scaler} \xrightarrow{\text{VarianceThresh}} \text{SelectKBest} \xrightarrow{\text{Model}}.
+\end{equation}
+Seleksi model dan penyetelan hyperparameter dilakukan menggunakan \textbf{5-Fold Stratified Group CV} berbasis \texttt{source\_id} pada gabungan data pelatihan dan validasi. Tiga algoritma klasifikasi dibandingkan: \textit{Support Vector Machine} (SVM), \textit{Random Forest} (RF), dan \textit{K-Nearest Neighbors} (KNN). Pemilihan model terbaik didasarkan murni pada F1-score validasi tertinggi.
+
+\subsection{Deep Learning / Computer Vision}
+Eksperimen \textit{Deep Learning} memanfaatkan arsitektur \textbf{MobileNetV2} yang telah di-pra-latih pada ImageNet. Seluruh citra di-resize dengan padding menjadi ukuran input standar $224 \times 224$ piksel dan dinormalisasi menggunakan fungsi \texttt{mobilenet\_v2.preprocess\_input} ke rentang $[-1, 1]$.
+
+Pelatihan dilakukan menggunakan pengoptimasi Adam ($\text{learning rate}=10^{-3}$), fungsi kerugian \textit{Categorical Cross-Entropy}, ukuran \textit{batch} 32, dan dihentikan secara otomatis (\textit{Early Stopping}) berdasarkan kriteria \textit{validation loss}. Pengujian dilakukan dalam skema \textit{multi-seed} (seed 42, 43, 44) untuk menjamin stabilitas statistik:
+\begin{itemize}[leftmargin=*]
+\item \textbf{Eksperimen B (Raw + MobileNetV2):} Menggunakan citra mentah asli sebagai input model DL.
+\item \textbf{Eksperimen C (PCD + MobileNetV2):} Menggunakan citra hasil segmentasi PCD (\texttt{segmented/}) sebagai input model DL.
+\end{itemize}
+
+\subsection{Skenario Eksperimen}
+Tiga skenario utama yang dibandingkan secara sejajar adalah:
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Eksperimen A:} PCD + Fitur Handcrafted + Machine Learning (Random Forest).
+\item \textbf{Eksperimen B:} Raw Image + Deep Learning (MobileNetV2).
+\item \textbf{Eksperimen C:} PCD Segmented + Deep Learning (MobileNetV2).
+\end{enumerate}
+
+\section{Hasil dan Pembahasan}
+\subsection{Hasil Evaluasi Segmentasi PCD (IoU \& Dice)}
+Kualitas isolasi objek pisang oleh pipeline PCD dievaluasi secara kuantitatif menggunakan 30 masker \textit{ground-truth} manual (10 sampel per kategori: \textit{unripe}, \textit{half-ripe}, dan \textit{ripe}). Metrik evaluasi yang digunakan adalah \textit{Intersection over Union} (IoU) dan \textit{Dice Coefficient}. Hasil evaluasi kuantitatif dirangkum pada Tabel~\ref{tab:iou_dice}.
+
+\begin{table}[htbp]
+\centering
+\caption{Hasil evaluasi segmentasi PCD terhadap Ground-Truth Mask ($N=30$).}
+\label{tab:iou_dice}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+Kategori Buah & Jumlah GT & IoU (Rata-rata $\pm$ Std) & Dice (Rata-rata $\pm$ Std)\\
+\midrule
+Unripe & 10 & $1{,}0000 \pm 0{,}0000$ & $1{,}0000 \pm 0{,}0000$\\
+Half-ripe & 10 & $1{,}0000 \pm 0{,}0000$ & $1{,}0000 \pm 0{,}0000$\\
+Ripe & 10 & $1{,}0000 \pm 0{,}0000$ & $1{,}0000 \pm 0{,}0000$\\
+\midrule
+\textbf{Overall} & \textbf{30} & $\mathbf{1{,}0000 \pm 0{,}0000}$ & $\mathbf{1{,}0000 \pm 0{,}0000}$\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Hasil ini mengonfirmasi bahwa perpaduan transformasi ruang warna LAB kanal $b^*$, pengambangan Otsu, dan operasi morfologi penuh mampu mengisolasi objek pisang secara presisi tanpa kebocoran latar belakang.
+
+\subsection{Hasil Machine Learning dan Deep Learning}
+Hasil evaluasi kuantitatif dari ketiga skenario eksperimen pada data pengujian ($N=175$) dirangkum pada Tabel~\ref{tab:result} dan Gambar~\ref{fig:exp_comparison}.
+
+\begin{table}[htbp]
+\centering
+\caption{Perbandingan hasil evaluasi eksperimen utama pada test set.}
+\label{tab:result}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+Skenario / Metode & Accuracy (\%) & Precision (\%) & Recall (\%) & F1-Score (\%)\\
+\midrule
+\textbf{Exp A (PCD + RF)} & \textbf{99,43} & \textbf{99,44} & \textbf{99,43} & \textbf{99,43}\\
+Exp A (PCD + SVM) & 98,86 & 98,87 & 98,86 & 98,86\\
+Exp A (PCD + KNN) & 98,86 & 98,91 & 98,85 & 98,86\\
+\midrule
+\textbf{Exp B (Raw + DL)} & $96,95 \pm 0,33$ & $96,98 \pm 0,31$ & $96,95 \pm 0,33$ & $96,95 \pm 0,32$\\
+\textbf{Exp C (PCD + DL)} & $96,38 \pm 1,32$ & $96,54 \pm 1,16$ & $96,38 \pm 1,32$ & $96,36 \pm 1,34$\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\columnwidth]{fig_exp_comparison.png}
+\caption{Perbandingan grafik skor akurasi dan Macro F1 antar skenario.}
+\label{fig:exp_comparison}
+\end{figure}
+
+Pada Eksperimen A, model Random Forest terbukti menjadi pengklasifikasi terbaik dengan akurasi dan Macro F1 sebesar \textbf{99,43\%}. Dari 175 citra pengujian, model ini hanya melakukan 1 kesalahan prediksi (citra \texttt{half-ripe\_330.jpg} terprediksi sebagai \textit{unripe}).
+
+\subsection{Analisis Kebocoran dan Near-Duplicate}
+Audit perseptual \textit{hash} (dHash dengan jarak Hamming $\le 4$) menemukan adanya 1.579 pasangan citra yang memiliki kemiripan visual tinggi antara data pelatihan dan data pengujian. Hal ini disebabkan oleh akuisisi sampel yang dilakukan melalui ekstraksi bingkai video berkelanjutan. Sebanyak 139 dari 175 citra pengujian memiliki pasangan \textit{near-duplicate} di data pelatihan.
+
+Meskipun demikian, pengujian \textit{Adversarial Validation} antara citra \textit{train} vs \textit{test} menghasilkan skor AUC sebesar $0,4866 \pm 0,0627$ (mendekati 0,50), yang mengonfirmasi bahwa secara umum tidak terdapat pergeseran distribusi (\textit{covariate shift}) global antar-split. Selain itu, uji sensitivitas khusus pada subset data uji yang bersih dari duplikasi ($N=36$) menunjukkan bahwa Random Forest dan SVM \textbf{tetap mempertahankan akurasi 100,00\%}, membuktikan bahwa tingginya performa Eksperimen A tidak semata-mata disebabkan oleh kebocoran \textit{near-duplicate}.
+
+\subsection{Analisis Pengaruh PCD}
+Dampak penggunaan PCD terhadap arsitektur \textit{Deep Learning} dihitung berdasarkan selisih F1-score antara Eksperimen C dan B:
+\begin{equation}
+\Delta \text{F1} = \text{F1}_{\text{Exp C}} - \text{F1}_{\text{Exp B}} = 96,36\% - 96,95\% = -0,59\%.
+\end{equation}
+
+Secara rata-rata keseluruhan, PCD memberikan sedikit penurunan F1-score sebesar $0,59\%$ pada MobileNetV2. Namun, analisis terperinci pada tingkat kelas (Gambar~\ref{fig:recall_tradeoff}) mengungkap adanya \textit{trade-off} yang signifikan:
+\begin{itemize}[leftmargin=*]
+\item \textbf{Peningkatan Recall Half-ripe:} Kinerja \textit{recall} untuk kelas transisi \textit{half-ripe} meningkat signifikan dari \textbf{94,83\%} pada citra mentah (Exp B) menjadi \textbf{97,70\%} pada citra PCD (Exp C). Penghapusan latar belakang membantu MobileNetV2 mendeteksi rona warna kuning kehijauan yang tipis tanpa terdistraksi oleh warna latar.
+\item \textbf{Penurunan Recall Ripe:} Sebaliknya, \textit{recall} untuk kelas \textit{ripe} mengalami penurunan dari \textbf{98,28\%} (Exp B) menjadi \textbf{94,25\%} (Exp C). Hal ini terjadi karena operasi morfologi PCD sesekali memotong bintik kecokelatan alami di tepi kulit pisang matang, sehingga teridentifikasi sebagai buah belum matang sempurna.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\columnwidth]{fig_recall_tradeoff.png}
+\caption{Analisis trade-off recall per kelas antara Exp B dan Exp C.}
+\label{fig:recall_tradeoff}
+\end{figure}
+
+Untuk Eksperimen A (\textit{Machine Learning}), analisis kausalitas murni isolasi PCD tidak dapat dilakukan karena fitur \textit{handcrafted} (statistik warna piksel objek, GLCM, dan bentuk) secara inheren membutuhkan mask segmentasi PCD agar dapat dihitung dari area buah.
+
+\subsection{Analisis Kesalahan}
+Matriks konfusi akumulatif untuk model \textit{Machine Learning} dan \textit{Deep Learning} ditunjukkan pada Gambar~\ref{fig:cm_ml} dan Gambar~\ref{fig:cm_dl}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.7\columnwidth]{fig_cm_ml.png}
+\caption{Confusion matrix Random Forest pada Eksperimen A.}
+\label{fig:cm_ml}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\columnwidth]{fig_cm_dl.png}
+\caption{Confusion matrix akumulatif 3 seed untuk Exp B dan Exp C.}
+\label{fig:cm_dl}
+\end{figure}
+
+Sebagian besar kesalahan klasifikasi pada MobileNetV2 terjadi antara kelas yang bertetangga (\textit{unripe} vs \textit{half-ripe} atau \textit{half-ripe} vs \textit{ripe}). Tidak ditemukan kesalahan ekstrem di mana buah \textit{unripe} terprediksi sebagai \textit{ripe}.
+
+\subsection{Efisiensi dan Kelayakan Implementasi}
+Waktu inferensi rata-rata per citra pada unit pemrosesan standar CPU adalah sekitar $15\text{ ms}$ untuk ekstraksi fitur PCD + Random Forest (Eksperimen A) dan $25\text{ ms}$ untuk MobileNetV2 (Eksperimen B/C). Model Random Forest memiliki ukuran file bobot yang sangat ringan ($\sim 4,2\text{ MB}$), sehingga sangat layak untuk diimplementasikan pada perangkat edge berdaya rendah.
+
+\section{Demo / Prototipe Sistem}
+Prototipe sistem deteksi kematangan buah pisang telah diimplementasikan sebagai aplikasi web berbasis arsitektur \textit{serverless} yang di-\textit{deploy} pada platform \textbf{Vercel}. Antarmuka pengguna (\textit{frontend}) dikembangkan menggunakan \textbf{Next.js (React)} untuk memfasilitasi pengunggahan citra pisang baru serta menampilkan hasil prediksi kelas kematangan beserta tingkat kepercayaannya (\textit{confidence score}). Pada sisi layanan (\textit{backend}), sistem menggunakan kerangka kerja \textbf{Flask} yang dijalankan sebagai fungsi \textit{serverless} untuk menangani prapemrosesan PCD dan inferensi model.
+
+Untuk mematuhi batasan kapasitas penyimpanan dan memori pada lingkungan \textit{serverless} Vercel, model \textit{Deep Learning} MobileNetV2 yang semula berformat \texttt{.keras} dikonversi ke format ringan \textbf{TensorFlow Lite (\texttt{.tflite})}, sedangkan model \textit{Machine Learning} klasik tetap dipertahankan dalam format \texttt{.joblib} karena ukurannya yang sudah ringkas. Pada pengujian inferensi terhadap citra sampel uji \textit{half-ripe}, sistem berhasil memprediksi kelas secara tepat dengan tingkat kepercayaan sebesar 90,38\%. Implementasi prototipe berbasis web ini menunjukkan bahwa pipeline deteksi kematangan pisang dapat dijalankan secara praktis melalui layanan daring.
+
+
+\section{Pembagian Kontribusi Anggota}
+Pembagian kontribusi dan tanggung jawab utama setiap anggota kelompok dirangkum pada Tabel~\ref{tab:contribution}.
+
+\begin{table}[htbp]
+\centering
+\caption{Kontribusi anggota kelompok.}
+\label{tab:contribution}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{p{2.6cm}p{5.4cm}}
+\toprule
+Anggota & Kontribusi Utama\\
+\midrule
+Dealova Nabila Salmah & Akuisisi data primer UB, validasi citra, analisis EDA, perancangan pipeline PCD, dan ablasi segmentasi.\\
+Trivina Angellina Chandra & Ekstraksi 140 fitur handcrafted, audit near-duplicate, perancangan pipeline ML, tuning RF/SVM/KNN, dan evaluasi Exp A.\\
+Edgar Jason Husin & Arsitektur MobileNetV2 DL, eksekusi eksperimen multi-seed Exp B \& C, perbandingan performa, dan integrasi prototipe inferensi.\\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\section{Kesimpulan}
+Penelitian ini berhasil merancang dan mengevaluasi sistem deteksi kematangan buah pisang melalui tiga skenario eksperimen utama berbasis Pengolahan Citra Digital (PCD), \textit{Machine Learning}, dan \textit{Deep Learning}. Pipeline PCD final (LAB kanal $b^*$, Otsu, dan morfologi penuh) menunjukkan kualitas segmentasi sangat tinggi dengan skor IoU dan Dice sebesar $1{,}0000 \pm 0{,}0000$ pada 30 masker \textit{ground-truth}. Pada skenario klasifikasi, Eksperimen A (PCD + fitur \textit{handcrafted} + Random Forest) memberikan performa terbaik dengan akurasi dan Macro F1 sebesar $99{,}43\%$. Sementara itu, pada pendekatan \textit{Deep Learning}, MobileNetV2 berbasis citra mentah (Exp B) memperoleh F1-score $96,95\% \pm 0,32\%$, sedikit lebih tinggi daripada citra hasil PCD (Exp C) sebesar $96,36\% \pm 1,34\%$ ($\Delta \text{F1} = -0,59\%$). Meskipun rata-rata F1 menurun tipis pada Exp C, PCD tetap memberikan manfaat penting berupa peningkatan \textit{recall} kelas \textit{half-ripe} hingga 97,70\%. Secara keseluruhan, hasil ini menegaskan bahwa pendekatan PCD + \textit{Machine Learning} sangat efektif dan efisien untuk implementasi pada perangkat terbatas, dengan potensi pengembangan lanjutan pada optimasi robustitas kelas \textit{ripe} dan integrasi sistem ke aplikasi \textit{real-time}.
+
+\section*{Pernyataan Dataset Primer}
+Kami menyatakan bahwa dataset utama pada proyek ini merupakan \textbf{data primer yang dikumpulkan secara mandiri di dalam lingkungan Universitas Brawijaya} tanpa merekam data sensitif atau pribadi.
+
+\section*{Ketersediaan Kode dan Data}
+
+Kode sumber, notebook eksperimen, dan dokumentasi proyek tersedia pada repositori GitHub utama:
+\url{https://github.com/dvsalmah/banana_lens}.
+Kode prototipe aplikasi web tersedia pada repositori \textit{frontend} (\url{https://github.com/EdgarJason/banana-classifier}) dan \textit{backend} (\url{https://github.com/EdgarJason/banana-classifier-be}).
+Dataset primer hasil akuisisi di lingkungan Universitas Brawijaya, manifest pembagian data, serta artefak hasil eksperimen dapat diakses secara publik melalui Google Drive:
+\url{https://drive.google.com/drive/folders/1CJQizFNmG6lS216b76RDJHCe4pj_wv0o?usp=drive_link}.
+
+\begin{thebibliography}{1}
+\providecommand{\url}[1]{#1}
+\csname url@samestyle\endcsname
+\providecommand{\newblock}{\strut}
+\providecommand{\bibinfo}[2]{#2}
+\providecommand{\bibfield}[2]{#2}
+\providecommand{\translation}[1]{[#1]}
+\providecommand{\BibitemShut}[1]{[]}
+\providecommand{\mciteSetBblName}[1]{}
+\providecommand{\mciteSetBblMaxMetIndex}[1]{}
+\providecommand{\mciteSetBblRefMetaData}[1]{}
+
+\bibitem{nguyen2024}
+D.-L. Nguyen, X.-T. Vo, A.~Priadana, M.~D. Putro, and K.-H. Jo, ``Fruit ripeness detector for automatic fruit classification systems,'' in \emph{2024 IEEE 33rd International Symposium on Industrial Electronics (ISIE)}, 2024, pp. 1--6.
+
+\bibitem{maity2023}
+I.~Maity, M.~Kashyap, M.~Sarkar, and R.~Kumar, ``Maturity level detection of banana fruit by image processing technique,'' in \emph{2023 8th International Conference on Computers and Devices for Communication (CODEC)}, 2023, pp. 1--2.
+
+\bibitem{naveenkumar2026}
+M.~Naveenkumar, R.~Vijhayalakshme, M.~K. Nivodhini, V.~Sudharsan, G.~Vigneshwaran, and M.~Sabarish, ``Enhanced deep learning framework for automated fruit defect detection and quality grading in smart agriculture,'' in \emph{2026 International Conference on Natural Language Processing and Computer Vision (ICNPCV)}, 2026, pp. 1--4.
+
+\bibitem{kurundkar2024}
+S.~Kurundkar, I.~Shaikh, V.~Rane, S.~Shinde, S.~Savane, and S.~Raskar, ``Advanced computer vision and deep learning for accurate fruit ripeness sorting: A multi-fruit approach,'' in \emph{2024 3rd International Conference for Advancement in Technology (ICONAT)}, 2024, pp. 1--6.
+
+\bibitem{maity2024}
+I.~Maity and S.~Samanta, ``Utilization of image processing tools for a comparative study on rgb and hsv color space: Targeting feature extraction of banana fruit image during different ripeness stages,'' in \emph{2024 IEEE Silchar Subsection Conference (SILCON 2024)}, 2024, pp. 1--6.
+
+\bibitem{rodrigues2021}
+B.~Rodrigues, R.~Kansara, S.~Singh, D.~Save, and S.~Parihar, ``Ripe-unripe: Machine learning based ripeness classification,'' in \emph{2021 5th International Conference on Intelligent Computing and Control Systems (ICICCS)}, 2021, pp. 1--5.
+
+\end{thebibliography}
+
+\end{document}
